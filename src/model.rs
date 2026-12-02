@@ -806,12 +806,13 @@ pub fn screaming_to_camel(s: &str) -> String {
 str_enum!(Verdict { Ok => "ok", Warn => "warn", Error => "error", Info => "info", Idle => "idle", Unknown => "unknown" });
 
 impl Verdict {
-    /// How bad, for combining checks: only warn and error rank above ok.
+    /// How bad, for combining checks: error, warn, then info rank above ok.
     fn rank(self) -> u8 {
         match self {
-            Self::Error => 2,
-            Self::Warn => 1,
-            Self::Ok | Self::Info | Self::Idle | Self::Unknown => 0,
+            Self::Error => 3,
+            Self::Warn => 2,
+            Self::Info => 1,
+            Self::Ok | Self::Idle | Self::Unknown => 0,
         }
     }
 

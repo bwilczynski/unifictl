@@ -186,7 +186,7 @@ WAN      ok     Internet 1  up 3d 4h 0m 0s  99.98% over 24h  11 ms
 WAN      idle   Internet 2  not connected since boot
 DEVICES  error  8 of 9 online
                 offline: ap-garage
-WI-FI    warn   4 APs, 38 clients
+WI-FI    info   4 APs, 38 clients
                 poor experience: printer-0b02 (38), roborock-0c04 (41)
 WIRED    ok     3 switches, 41 clients
 ALARMS   ok     no high-severity events in 24h
@@ -195,7 +195,12 @@ UPDATES  info   console-01 UniFi OS 4.3.6 → update available
 ```
 
 Verdicts combine unifictl's own checks (the same thresholds as the list
-colours) with the controller's health report. A WAN that has been down since
+colours) with the controller's health report. `warn` and `error` mean
+something is wrong now and worth acting on. `info` is for what has already
+passed or settles on its own: past outages and the availability they cost,
+a fair latency, devices upgrading or provisioning, Wi-Fi clients with a poor
+experience, alarms. A poor latency, a device waiting for adoption and the
+controller's own warnings still `warn`. A WAN that has been down since
 the gateway started, such as an unplugged backup, is `idle` rather than an
 error. Alarms are the high-severity system log entries of the last 24 hours
 (`unifictl logs -p high -S -24h` lists them all). The command exits 1 when a

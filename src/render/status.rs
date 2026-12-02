@@ -256,7 +256,7 @@ mod tests {
             "WAN      ok    Internet 1  up 1h 10m 53s  99.95% over 24h  13 ms",
             "WAN      idle  Internet 2  not connected since boot",
             "DEVICES  ok    7 online",
-            "WI-FI    warn  2 APs, 2 clients",
+            "WI-FI    info  2 APs, 2 clients",
             "               poor experience: sonos-one-sl-l-bb03 (45)",
             "WIRED    ok    4 switches, 1 client",
             "ALARMS   ok    no high-severity events in 24h",
@@ -298,7 +298,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("ALARMS   warn   1 high-severity event in 24h\n"),
+            out.contains("ALARMS   info   1 high-severity event in 24h\n"),
             "{out}"
         );
         assert!(out.contains("latest: Oct 11 11:00:00 security: "), "{out}");
@@ -331,7 +331,9 @@ mod tests {
 
     #[test]
     fn verdicts_and_names_are_coloured() {
-        let out = render(fixtures(), true);
+        let mut api = fixtures();
+        api.devices[0].state = 2; // pending adoption warns
+        let out = render(api, true);
         assert!(
             out.starts_with("\x1b[34mconsole-01\x1b[0m  UniFi OS 4.3.6 · Network 9.4.19\n\n"),
             "{out:?}"

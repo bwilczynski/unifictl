@@ -750,6 +750,11 @@ mod with_fixtures {
         let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
         assert_eq!(v["rows"].as_array().unwrap().len(), 7);
         assert_eq!(v["rows"][2]["area"], "devices");
+        assert_eq!(v["rows"][3]["area"], "wifi");
+        assert_eq!(
+            v["rows"][3]["verdict"], "info",
+            "a poor Wi-Fi client is not a problem"
+        );
         assert_eq!(v["controller"]["name"], "console-01");
         assert_eq!(v["controller"]["osVersion"], "4.3.6");
         assert_eq!(v["rows"][6]["console"]["updateAvailable"], true);

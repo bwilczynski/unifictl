@@ -160,14 +160,20 @@ fn wan_verdict(
             Verdict::Error
         };
     }
+    // Past outages, the availability they cost and a fair average latency
+    // are history or the ISP's: info. Only a poor average latency warns.
+    // The controller's own `wan`/`www` status is kept as it is: the
+    // interface can stay up while the Internet behind it is gone.
     let availability = wan.availability.map(health::availability);
     let latency = wan.latency.map(health::latency);
     let degraded = [availability, latency]
         .into_iter()
         .flatten()
         .any(|g| g != Health::Good);
-    let own = if degraded || !outages_24h.is_empty() {
+    let own = if latency == Some(Health::Poor) {
         Verdict::Warn
+    } else if degraded || !outages_24h.is_empty() {
+        Verdict::Info
     } else {
         Verdict::Ok
     };
@@ -204,10 +210,14 @@ fn devices_row(devices: &[Device]) -> StatusRow {
         .filter(|d| d.state != 1 && transition(d.state).is_none())
         .map(device_ref)
         .collect();
+    // A pending device waits for someone to adopt it; the other transitions
+    // finish on their own.
     let verdict = if !offline.is_empty() {
         Verdict::Error
-    } else if !transitioning.is_empty() {
+    } else if transitioning.iter().any(|t| t.state == "pending") {
         Verdict::Warn
+    } else if !transitioning.is_empty() {
+        Verdict::Info
     } else {
         Verdict::Ok
     };
@@ -258,10 +268,12 @@ fn wifi_row(devices: &[Device], clients: Option<&[ClientV2]>, sub: &Subsystems) 
         })
         .collect();
     poor_clients.sort_by(|a, b| (a.experience, &a.id).cmp(&(b.experience, &b.id)));
+    // A poor client is usually a device far from an AP: worth knowing, not a
+    // problem.
     let own = if poor_clients.is_empty() {
         Verdict::Ok
     } else {
-        Verdict::Warn
+        Verdict::Info
     };
     row(
         own.worse(sub.verdict("wlan")),
@@ -303,11 +315,11 @@ fn alarms_row(log: Option<&[SystemLogEntry]>, tz: &TimeZone) -> StatusRow {
             },
         );
     };
-    // Entries are history; `error` is kept for what is wrong now.
+    // Entries are history; `warn` and `error` are kept for what is wrong now.
     let verdict = if log.is_empty() {
         Verdict::Ok
     } else {
-        Verdict::Warn
+        Verdict::Info
     };
     row(
         verdict,
@@ -408,11 +420,13 @@ mod tests {
     }
 
     #[test]
-    fn worse_ranks_error_over_warn_over_the_rest() {
+    fn worse_ranks_error_over_warn_over_info_over_the_rest() {
         assert_eq!(Verdict::Ok.worse(Verdict::Warn), Verdict::Warn);
         assert_eq!(Verdict::Error.worse(Verdict::Warn), Verdict::Error);
         assert_eq!(Verdict::Warn.worse(Verdict::Ok), Verdict::Warn);
         assert_eq!(Verdict::Info.worse(Verdict::Ok), Verdict::Info);
+        assert_eq!(Verdict::Ok.worse(Verdict::Info), Verdict::Info);
+        assert_eq!(Verdict::Info.worse(Verdict::Warn), Verdict::Warn);
         assert_eq!(Verdict::Ok.worse(Verdict::Unknown), Verdict::Ok);
     }
 
@@ -432,7 +446,7 @@ mod tests {
                 Verdict::Ok,
                 Verdict::Idle,
                 Verdict::Ok,
-                Verdict::Warn,
+                Verdict::Info,
                 Verdict::Ok,
                 Verdict::Ok,
                 Verdict::Info
@@ -477,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn outage_in_the_window_warns() {
+    fn outage_in_the_window_is_info() {
         let s = status(fixtures());
         let StatusArea::Wan { outages_24h, .. } = &s.rows[0].area else {
             panic!()
@@ -497,7 +511,7 @@ mod tests {
         recent.timestamp = NOW - 3_600_000;
         detail.downtime_history.push(recent);
         let s = status(api);
-        assert_eq!(s.rows[0].verdict, Verdict::Warn);
+        assert_eq!(s.rows[0].verdict, Verdict::Info, "a past outage is history");
         let StatusArea::Wan { outages_24h, .. } = &s.rows[0].area else {
             panic!()
         };
@@ -525,18 +539,24 @@ mod tests {
         };
         assert_eq!(wan.availability, Some(99.82));
         assert_eq!(wan.availability_period, Some(86400));
-        assert_eq!(s.rows[0].verdict, Verdict::Warn, "99.82% is below 99.9%");
+        assert_eq!(s.rows[0].verdict, Verdict::Info, "99.82% is below 99.9%");
     }
 
     #[test]
-    fn slow_wan_warns() {
-        let mut api = fixtures();
-        gateway(&mut api)
-            .uptime_stats
-            .get_mut("WAN")
-            .unwrap()
-            .latency_average = Some(150.0);
-        assert_eq!(status(api).rows[0].verdict, Verdict::Warn);
+    fn slow_wan_warns_only_when_poor() {
+        let latency = |ms| {
+            let mut api = fixtures();
+            gateway(&mut api)
+                .uptime_stats
+                .get_mut("WAN")
+                .unwrap()
+                .latency_average = Some(ms);
+            status(api).rows[0].verdict
+        };
+        assert_eq!(latency(150.0), Verdict::Warn);
+        assert_eq!(latency(100.0), Verdict::Warn);
+        assert_eq!(latency(99.0), Verdict::Info, "fair");
+        assert_eq!(latency(50.0), Verdict::Info, "fair");
     }
 
     #[test]
@@ -564,7 +584,7 @@ mod tests {
         assert_eq!(area(&s, "wired").verdict, Verdict::Error);
         assert_eq!(
             area(&s, "wifi").verdict,
-            Verdict::Warn,
+            Verdict::Info,
             "poor client, health ok"
         );
         assert!(s.has_error());
@@ -616,10 +636,45 @@ mod tests {
     }
 
     #[test]
-    fn transitioning_alone_warns() {
-        let mut api = fixtures();
-        api.devices[1].state = 2;
-        assert_eq!(area(&status(api), "devices").verdict, Verdict::Warn);
+    fn pending_adoption_warns_but_other_transitions_are_info() {
+        let devices = |state| {
+            let mut api = fixtures();
+            api.devices[1].state = state;
+            area(&status(api), "devices").verdict
+        };
+        assert_eq!(devices(2), Verdict::Warn, "pending");
+        assert_eq!(devices(4), Verdict::Info, "upgrading");
+        assert_eq!(devices(5), Verdict::Info, "provisioning");
+        assert_eq!(devices(7), Verdict::Info, "adopting");
+    }
+
+    #[test]
+    fn health_warning_on_a_connected_wan_still_warns() {
+        let mut api = FixtureApi {
+            health: subsystems(&[("wan", "warning")]),
+            ..fixtures()
+        };
+        let detail = &mut api
+            .wan_history
+            .as_mut()
+            .unwrap()
+            .wan_history
+            .as_mut()
+            .unwrap()
+            .wan_history_details[0];
+        let mut recent = detail.downtime_history[0].clone();
+        recent.timestamp = NOW - 3_600_000;
+        detail.downtime_history.push(recent);
+        assert_eq!(status(api).rows[0].verdict, Verdict::Warn);
+    }
+
+    #[test]
+    fn wlan_health_warning_still_warns() {
+        let api = FixtureApi {
+            health: subsystems(&[("wlan", "warning")]),
+            ..fixtures()
+        };
+        assert_eq!(area(&status(api), "wifi").verdict, Verdict::Warn);
     }
 
     #[test]
@@ -690,7 +745,7 @@ mod tests {
         api.log_entries[2].timestamp = NOW - 3_600_000; // HIGH, THREAT_DETECTED
         let s = status(api.clone());
         let row = area(&s, "alarms");
-        assert_eq!(row.verdict, Verdict::Warn);
+        assert_eq!(row.verdict, Verdict::Info, "a past event is history");
         let StatusArea::Alarms { count, latest } = &row.area else {
             panic!()
         };
@@ -700,7 +755,11 @@ mod tests {
         api.log_entries[0].timestamp = NOW - 7_200_000; // VERY_HIGH, older
         let s = status(api);
         let row = area(&s, "alarms");
-        assert_eq!(row.verdict, Verdict::Warn, "a past event is never an error");
+        assert_eq!(
+            row.verdict,
+            Verdict::Info,
+            "a past event is never a problem"
+        );
         let StatusArea::Alarms { count, latest } = &row.area else {
             panic!()
         };
