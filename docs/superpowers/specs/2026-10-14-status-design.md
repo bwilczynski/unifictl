@@ -23,15 +23,15 @@ Success looks like:
 
 ```
 $ unifictl status
-WAN      ok     Internet 1  up 3d 4h 0m 0s  99.80% over 24h  12 ms
+WAN      info   Internet 1  up 3d 4h 0m 0s  99.80% over 24h  12 ms
                 1 outage in 24h (latest 4m 10s at 03:12)
 WAN      error  Internet 2  down 12m 0s
 DEVICES  error  8 of 9 online
                 offline: ap-garage
-WI-FI    warn   4 APs, 38 clients
-                poor experience: roborock-0c04 (41), printer-0b02 (38)
+WI-FI    info   4 APs, 38 clients
+                poor experience: printer-0b02 (38), roborock-0c04 (41)
 WIRED    ok     3 switches, 41 clients
-ALARMS   warn   2 high-severity events in 24h
+ALARMS   info   2 high-severity events in 24h
                 latest: Oct 14 09:12:40 security: A network intrusion attempt from 192.168.10.67 to 198.51.100.7 has been detected.
 UPDATES  info   ap-office 7.1.66 → 7.1.68
                 us-8-60w 7.2.120 → 7.2.123
@@ -63,9 +63,9 @@ commands.
 | Layout | Fixed rows in the order above; every row always shown |
 | WAN rows | One per network with `purpose == "wan"`, built by the `wans list` builder |
 | Verdict | The worse of the row's own checks and its `stat/health` subsystem status |
-| Thresholds | Reused from `render/health.rs` (experience, availability, latency) |
+| Thresholds | Reused from `src/health.rs` (experience, availability, latency) |
 | Alarms | High-severity system-log entries from the last 24 hours (the controller serves no alarm list; see below) |
-| Updates | `upgradable` / `upgrade_to_firmware` from `stat/device`; informational, never a problem |
+| Updates | `upgradable` / `upgrade_to_firmware` from `stat/device`, plus the console's UniFi OS update; informational, never a problem |
 | Exit code | 1 if any row is `error`, otherwise 0; same for `-o json` |
 | Idle WAN | A disconnected WAN that has been down since the gateway booted (downtime within 5 minutes of the gateway's uptime, or no downtime reported) is `idle`, not `error`: a configured but unplugged backup WAN must not keep `status` red |
 | WAN availability | The 24h `wan_history` figure, shown as `99.80% over 24h`, as in `wans list`. Falls back to the gateway's live figure over its own period when the history can't be read. (Revised 2026-10-20: the live period restarts when the WAN reconnects, so right after an outage it read `100.00% over 58s`.) |
@@ -78,14 +78,19 @@ commands.
 `stat/health` statuses map as `ok` → ok, `warning` → warn, `error` → error;
 anything else (`unknown`, missing subsystem) adds nothing.
 
-| Row | Data | error | warn | otherwise |
-|---|---|---|---|---|
-| WAN (per WAN) | `build_wan`, 24h `wan_history` outages; health `wan` and `www` | WAN disconnected after boot (down since boot is `idle`, and health is not consulted) | availability or latency graded Fair/Poor, or ≥1 outage in 24h | health status, else ok |
-| DEVICES | `stat/device` `state` | any device in state 0 (offline), 6 (heartbeat missed), 9, 10 (adoption failed) or 11 (isolated) | any in state 2 (pending), 4 (upgrading), 5 (provisioning) or 7 (adopting) | ok |
-| WI-FI | APs from `stat/device`; online wireless clients from v2 `clients/active`; health `wlan` | — | any client with experience < 50, or health `warning` | health status, else ok |
-| WIRED | switches from `stat/device`; online wired clients; health `lan` | — | — | health status, else ok |
-| ALARMS | system log, last 24h, severity high and above | — (a log entry is history; `error` is kept for what is wrong now) | any high or very-high entry | ok |
-| UPDATES | `stat/device` | — | — | `info` when any device is upgradable, else ok |
+`warn` and `error` are for what is wrong now and worth acting on; `info` is
+for what has already passed or settles on its own (2026-12-02, superseding
+the original rules where they differ). Checks combine with `worse`, which
+ranks error > warn > info > the rest.
+
+| Row | Data | error | warn | info | otherwise |
+|---|---|---|---|---|---|
+| WAN (per WAN) | `build_wan`, 24h `wan_history` outages; health `wan` and `www` | WAN disconnected after boot (down since boot is `idle`, and health is not consulted) | latency graded Poor | availability graded Fair/Poor, latency graded Fair, or ≥1 outage in 24h | health status, else ok |
+| DEVICES | `stat/device` `state` | any device neither connected (state 1) nor in state 2, 4, 5 or 7, e.g. 0 (offline), 6 (heartbeat missed), 10 (adoption failed) or 11 (isolated) | any in state 2 (pending) | any in state 4 (upgrading), 5 (provisioning) or 7 (adopting) | ok |
+| WI-FI | APs from `stat/device`; online wireless clients from v2 `clients/active`; health `wlan` | — | health `warning` | any client with experience < 50 | health status, else ok |
+| WIRED | switches from `stat/device`; online wired clients; health `lan` | — | — | — | health status, else ok |
+| ALARMS | system log, last 24h, severity high and above | — | — | any high or very-high entry (a log entry is history) | ok |
+| UPDATES | `stat/device`; console `/api/system` | — | — | any device upgradable with a target firmware, or a pending console UniFi OS update | ok |
 
 Health `error` on `wlan` or `lan` makes that row `error` even though our own
 checks never do.
@@ -198,10 +203,10 @@ reason.
      "outages24h": []},
     {"verdict": "error", "area": "devices", "online": 8, "total": 9,
      "offline": [{"kind": "device", "id": "ap-garage", "name": "AP Garage"}], "transitioning": []},
-    {"verdict": "warn", "area": "wifi", "accessPoints": 4, "clients": 38,
+    {"verdict": "info", "area": "wifi", "accessPoints": 4, "clients": 38,
      "poorClients": [{"id": "printer-0b02", "name": "Printer", "experience": 38}, {"id": "roborock-0c04", "name": "Roborock", "experience": 41}]},
     {"verdict": "unknown", "unavailable": "couldn't read clients", "area": "wired", "switches": 3, "clients": null},
-    {"verdict": "warn", "area": "alarms", "count": 2, "latest": {"…": "a logs -o json entry"}},
+    {"verdict": "info", "area": "alarms", "count": 2, "latest": {"…": "a logs -o json entry"}},
     {"verdict": "info", "area": "updates",
      "updates": [{"kind": "device", "id": "ap-office", "name": "AP Office", "from": "7.1.66", "to": "7.1.68"}]}
   ]
