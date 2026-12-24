@@ -78,7 +78,7 @@ pub fn format_link_speed(s: LinkSpeed) -> &'static str {
 pub fn format_last_seen(epoch: i64, tz: &TimeZone) -> String {
     Timestamp::from_second(epoch)
         .map(|t| {
-            t.to_zoned(tz.clone())
+            t.to_zoned_datetime(tz.clone())
                 .strftime("%Y-%m-%d %H:%M")
                 .to_string()
         })

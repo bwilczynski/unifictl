@@ -12,7 +12,7 @@ use crate::model::{LogEntry, LogSeverity};
 pub fn line(e: &LogEntry, tz: &TimeZone, color: bool) -> String {
     let time = Timestamp::from_millisecond(e.timestamp_ms)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .strftime("%b %d %H:%M:%S");
     let category = if e.category.is_empty() {
         "unknown".to_string()

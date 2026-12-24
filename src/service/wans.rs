@@ -151,7 +151,7 @@ pub(super) fn outages(h: &WanHistory, group: &str, tz: &TimeZone) -> Option<WanO
 fn rfc3339(ms: i64, tz: &TimeZone) -> String {
     Timestamp::from_millisecond(ms)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .strftime("%Y-%m-%dT%H:%M:%S%:z")
         .to_string()
 }
