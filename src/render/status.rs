@@ -228,7 +228,7 @@ fn names(items: Vec<String>) -> String {
 fn clock(ms: i64, tz: &TimeZone) -> String {
     Timestamp::from_millisecond(ms)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .strftime("%H:%M")
         .to_string()
 }

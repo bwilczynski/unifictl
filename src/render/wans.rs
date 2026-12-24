@@ -112,7 +112,7 @@ fn outages_summary(o: &WanOutages, tz: &TimeZone, color: bool) -> String {
 fn local(ms: i64, tz: &TimeZone, fmt: &str) -> String {
     Timestamp::from_millisecond(ms)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .strftime(fmt)
         .to_string()
 }

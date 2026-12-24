@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 
 use crate::cache::Cache;
@@ -183,7 +183,7 @@ fn run_logs(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<()> {
     let tz = TimeZone::system();
-    let now = now(env).to_zoned(tz.clone());
+    let now = now(env).to_zoned_datetime(tz.clone());
     let at = |when: &Option<String>| {
         when.as_deref()
             .map(|w| timespec::parse(w, &now).map(|t| t.as_millisecond()))
@@ -330,7 +330,7 @@ fn run_traffic(
     color: bool,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String> {
-    let now = now(env).to_zoned(TimeZone::system());
+    let now = now(env).to_zoned_datetime(TimeZone::system());
     let w = traffic_window(args.since.as_deref(), args.until.as_deref(), &now)?;
     fn noted<T>(view: TrafficView<T>) -> T {
         if let Some(reason) = &view.names_unavailable {
@@ -363,7 +363,7 @@ fn run_wan(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<String> {
     let tz = TimeZone::system();
-    let window = outage_window_seconds(since, &now(env).to_zoned(tz.clone()))?;
+    let window = outage_window_seconds(since, &now(env).to_zoned_datetime(tz.clone()))?;
     emit(out, &svc.get_wan(id, window, &tz)?, |w| {
         render::wans::get(w, &tz, color)
     })
@@ -387,7 +387,7 @@ fn run_status(
 
 /// `wans get --since` as the controller's `historySeconds`, counted back from
 /// now and rounded up to whole seconds.
-fn outage_window_seconds(since: Option<&str>, now: &Zoned) -> Result<i64> {
+fn outage_window_seconds(since: Option<&str>, now: &ZonedDateTime) -> Result<i64> {
     let Some(s) = since else {
         return Ok(DEFAULT_OUTAGE_WINDOW_SECONDS);
     };
@@ -400,7 +400,11 @@ fn outage_window_seconds(since: Option<&str>, now: &Zoned) -> Result<i64> {
 
 /// The `--since`/`--until` window: `--until` defaults to now, `--since` to a
 /// day before it.
-fn traffic_window(since: Option<&str>, until: Option<&str>, now: &Zoned) -> Result<TrafficWindow> {
+fn traffic_window(
+    since: Option<&str>,
+    until: Option<&str>,
+    now: &ZonedDateTime,
+) -> Result<TrafficWindow> {
     const DAY_MS: i64 = 24 * 60 * 60 * 1000;
     let end_ms = match until {
         Some(u) => timespec::parse(u, now)?,
@@ -744,11 +748,11 @@ mod tests {
         ));
     }
 
-    fn noon() -> jiff::Zoned {
+    fn noon() -> jiff::ZonedDateTime {
         "2026-10-11T12:00:30Z"
             .parse::<Timestamp>()
             .unwrap()
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
     }
 
     fn ms(s: &str) -> i64 {
@@ -801,7 +805,7 @@ mod tests {
         let now = "2026-10-11T12:00:30.5Z"
             .parse::<Timestamp>()
             .unwrap()
-            .to_zoned(TimeZone::UTC);
+            .to_zoned_datetime(TimeZone::UTC);
         assert_eq!(outage_window_seconds(Some("-1h"), &now).unwrap(), 3_600);
         assert_eq!(
             outage_window_seconds(Some("2026-10-11 12:00:30"), &now).unwrap(),

@@ -165,7 +165,7 @@ pub(crate) fn to_model(e: &SystemLogEntry, refs: Option<&RefIndex>, tz: &TimeZon
     }
     let time = Timestamp::from_millisecond(e.timestamp)
         .unwrap_or(Timestamp::UNIX_EPOCH)
-        .to_zoned(tz.clone())
+        .to_zoned_datetime(tz.clone())
         .strftime("%Y-%m-%dT%H:%M:%S%.3f%:z")
         .to_string();
     LogEntry {
